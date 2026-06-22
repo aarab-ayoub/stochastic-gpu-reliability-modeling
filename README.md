@@ -1,275 +1,205 @@
 # Stochastic Reliability Modeling for H100 GPU Clusters
 
-This project implements a unified student-scale pipeline for:
-- DTMC and CTMC reliability analysis
-- HMM (discrete and continuous-time filtering)
-- MDP control with discount factor
-- RL algorithms: Q-learning, SARSA, TD(0), TD(lambda), optional R-learning
-- POMDP belief-state updates
-- Non-Markovian memory extension (age + cumulative ECC)
+> A unified, reproducible pipeline that models the health and failure dynamics of data-center GPUs using the full family of Markov and decision-process methods — from discrete-time chains to reinforcement learning and partial observability.
 
-## Structure
-- `src/core/`: shared configuration and constants
-- `src/models/`: DTMC/CTMC/HMM/MDP/RL/POMDP/non-Markov models
-- `src/pipeline/`: simulated data generation, orchestration, and plotting
-- `src/`: entry points (`main.py`, `generate_assets.py`, `run_section.py`)
-- `results/`: generated figures and summary metrics
-- `chapters/`: LaTeX chapter stubs for report integration
+<p>
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white">
+  <img alt="NumPy" src="https://img.shields.io/badge/NumPy-1.24+-013243?logo=numpy&logoColor=white">
+  <img alt="SciPy" src="https://img.shields.io/badge/SciPy-1.10+-8CAAE6?logo=scipy&logoColor=white">
+  <img alt="pytest" src="https://img.shields.io/badge/tested_with-pytest-0A9EDC?logo=pytest&logoColor=white">
+  <img alt="License" src="https://img.shields.io/badge/License-MIT-green">
+</p>
 
-## Quick Start
-1. Install dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
-2. Run quick experiment:
-   ```bash
-   .venv/bin/python -m src.main --mode quick --out results
-   ```
-   This mode is intentionally lightweight for sanity checks and can finish very fast.
-3. Run heavier experiment (slower, more realistic for demo/defense):
-   ```bash
-   .venv/bin/python -m src.main --mode full --horizon-steps 600 --ct-hours 360 --rl-episodes 900 --rl-max-steps 900 --td-eval-episodes 900 --out results
-   ```
-4. Outputs:
-   - `results/summary.csv`
-   - `results/state_counts.png`
-   - `results/ct_reliability.png`
-   - `results/rl_returns.png`
+**Author:** Ayoub Aarab
 
-## Mandatory Bundle (Simple Defense Mode)
-Use this for your teacher demo when you want only required figures and CSV evidence.
+---
 
-```bash
-.venv/bin/python -m src.generate_assets
+## Overview
+
+Modern GPU clusters degrade and fail in ways that are noisy, partially observable, and history-dependent. This project builds a single coherent framework that treats GPU reliability as a stochastic process and analyzes it through seven complementary lenses, all sharing the same canonical state/action space and the same simulated (or real) telemetry.
+
+The result is a reproducible research pipeline that can be run end-to-end, section-by-section (ideal for an oral defense), or as a minimal "evidence bundle" of mandatory figures and CSVs.
+
+### Methods Implemented
+
+| Method | Module | What it answers |
+|--------|--------|-----------------|
+| **DTMC** | [src/models/dtmc.py](src/models/dtmc.py) | Discrete-time transitions, absorption, stationary distribution, MTTF |
+| **CTMC** | [src/models/ctmc.py](src/models/ctmc.py) | Continuous-time reliability/survival via the generator matrix exponential |
+| **HMM (discrete)** | [src/models/hmm_discrete.py](src/models/hmm_discrete.py) | Hidden-state inference from telemetry (Forward + Viterbi) |
+| **HMM (continuous)** | [src/models/hmm_continuous.py](src/models/hmm_continuous.py) | Filtering over irregularly-timed events |
+| **MDP** | [src/models/mdp.py](src/models/mdp.py) | Optimal maintenance policy via value iteration |
+| **RL** | [src/models/rl.py](src/models/rl.py) | Learned control: Q-learning, SARSA, TD(0), TD(λ), R-learning |
+| **POMDP** | [src/models/pomdp.py](src/models/pomdp.py) | Belief-state updates and action selection under partial observability |
+| **Non-Markovian** | [src/models/non_markov.py](src/models/non_markov.py) | History-sensitive risk (age + cumulative ECC) beyond the Markov assumption |
+
+---
+
+## The State & Action Model
+
+All models share one canonical world, defined in [src/core/config.py](src/core/config.py) — the single source of truth for every assumption.
+
+**Health states**
+
+`Healthy` → `Degraded` → `MaintenanceRequired` → `FailedRecoverable` → `FailedPermanent` *(absorbing)*
+
+**Control actions**
+
+| Action | Intended effect |
+|--------|-----------------|
+| `keep_running` | Baseline, no intervention |
+| `power_cap` | Reduce thermal/electrical stress, slow degradation |
+| `checkpoint` | Reduce risk of unrecoverable failure |
+| `reboot` | Attempt recovery from a recoverable failure |
+| `isolate_maintain` | Service a node needing maintenance |
+
+Telemetry emissions (temperature, utilization, power draw, ECC counts, XID codes, retired pages) are sampled per state, making the hidden health state inferable from observable signals.
+
+---
+
+## Results Gallery
+
+<table>
+  <tr>
+    <td align="center"><img src="results/sections/dtmc/dtmc_transition_heatmap.png" width="360"><br><sub>DTMC empirical transition matrix</sub></td>
+    <td align="center"><img src="results/sections/ctmc/ctmc_survival.png" width="360"><br><sub>CTMC survival / reliability curve</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="results/sections/hmm/hmm_forward_posterior.png" width="360"><br><sub>HMM forward posterior over states</sub></td>
+    <td align="center"><img src="results/sections/mdp/mdp_policy_matrix.png" width="360"><br><sub>MDP optimal policy matrix</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="results/sections/rl/rl_convergence.png" width="360"><br><sub>RL learning-curve convergence</sub></td>
+    <td align="center"><img src="results/sections/pomdp/pomdp_belief_entropy.png" width="360"><br><sub>POMDP belief entropy over time</sub></td>
+  </tr>
+</table>
+
+---
+
+## Repository Structure
+
+```
+stochastic-gpu-reliability-modeling/
+├── src/
+│   ├── core/config.py          # Canonical states, actions, transition priors, emissions
+│   ├── models/                 # DTMC · CTMC · HMM · MDP · RL · POMDP · non-Markov
+│   ├── pipeline/               # Data generation, orchestration, plotting, preprocessing
+│   ├── main.py                 # Integrated quick/full experiment runner
+│   ├── generate_assets.py      # Mandatory evidence bundle (plots + CSVs)
+│   └── run_section.py          # Per-section runner (for demos / defense)
+├── tests/                      # pytest suite for models & integration
+├── notebooks/eda_real_data.ipynb
+├── results/                    # Generated figures and summary metrics
+├── report.tex / presentation.tex
+└── requirements.txt
 ```
 
-Main outputs:
-- `results/mandatory_plots/` (7 mandatory plots)
-- `results/files/` (all key CSV files including `mdp_policy_table.csv`, `mdp_value_function.csv`, `mdp_q_table.csv`)
-- `data/simulated_raw/` and `data/simulated_processed/`
+---
 
-## Section-by-Section Run Guide
-Run one report section at a time (useful during oral defense).
+## Getting Started
+
+### Installation
 
 ```bash
-# DTMC only
-.venv/bin/python -m src.run_section --section dtmc
-
-# CTMC only
-.venv/bin/python -m src.run_section --section ctmc
-
-# HMM only
-.venv/bin/python -m src.run_section --section hmm
-
-# MDP only
-.venv/bin/python -m src.run_section --section mdp
-
-# RL only
-.venv/bin/python -m src.run_section --section rl
-
-# POMDP only
-.venv/bin/python -m src.run_section --section pomdp
-
-# Non-Markov only
-.venv/bin/python -m src.run_section --section non_markov
-
-# All sections in one command
-.venv/bin/python -m src.run_section --section all
-
-# Heavier RL for one section
-.venv/bin/python -m src.run_section --section rl --rl_episodes 1200 --rl_max_steps 900 --td_eval_episodes 1200
+git clone <repository-url>
+cd stochastic-gpu-reliability-modeling
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
 ```
 
-Section outputs are written to:
-- `results/sections/dtmc/`
-- `results/sections/ctmc/`
-- `results/sections/hmm/`
-- `results/sections/mdp/`
-- `results/sections/rl/`
-- `results/sections/pomdp/`
-- `results/sections/non_markov/`
-
-## Script Role Map (What to Explain to Teacher)
-- `src/main.py`: quick or full integrated experiment; writes core summary.
-- `src/pipeline/experiments.py`: central orchestrator that runs all models and returns unified results.
-- `src/generate_assets.py`: generates complete simulated evidence bundle in mandatory mode.
-- `src/run_section.py`: demo helper to run only one chapter/section and export corresponding plot + CSV files.
-- `src/models/dtmc.py` and `src/models/ctmc.py`: reliability transition models (discrete and continuous time).
-- `src/models/hmm_discrete.py` and `src/models/hmm_continuous.py`: hidden-state inference from observables.
-- `src/models/mdp.py`: value iteration and optimal policy for control decisions.
-- `src/models/rl.py`: tabular RL learning curves and policy learning behavior.
-- `src/models/pomdp.py`: belief-state update and action selection under partial observability.
-- `src/models/non_markov.py`: memory-augmented risk model (history-sensitive behavior).
-
-## Source File Guide (What + Why)
-- `src/__init__.py`: package marker for `src`; needed so `python -m src.*` works reliably.
-- `src/main.py`: integrated runner for quick/full experiments; used for one-command project execution.
-- `src/generate_assets.py`: builds the mandatory dataset/figure/CSV bundle; used for reproducible report assets.
-- `src/run_section.py`: per-section runner (`dtmc`, `ctmc`, `hmm`, etc.); used for oral defense demos.
-- `src/core/__init__.py`: core package marker/re-export; keeps config imports centralized.
-- `src/core/config.py`: canonical states/actions, transition priors, emissions, and runtime knobs; this is the single source of truth for assumptions.
-- `src/models/__init__.py`: model package marker; groups all probabilistic/control models in one namespace.
-- `src/models/dtmc.py`: DTMC validation, powers, absorption, stationary distribution; needed for discrete-time reliability math.
-- `src/models/ctmc.py`: CTMC generator validation, matrix exponential transitions, trajectories; needed for continuous-time reliability math.
-- `src/models/hmm_discrete.py`: discrete HMM emission model, Forward and Viterbi; needed for hidden-state inference from telemetry.
-- `src/models/hmm_continuous.py`: CT-HMM filtering over irregular timestamps; needed when event times are non-uniform.
-- `src/models/mdp.py`: value iteration for optimal policy/value; needed for formal control decisions.
-- `src/models/rl.py`: RL environment + Q-learning/SARSA/R-learning/TD evaluation; needed for learned control baselines.
-- `src/models/pomdp.py`: belief update and belief-based action scoring; needed for partial observability control logic.
-- `src/models/non_markov.py`: memory-feature risk adjustment; needed to capture history effects beyond pure Markov assumptions.
-- `src/pipeline/__init__.py`: pipeline package marker; groups generation/orchestration/plotting utilities.
-- `src/pipeline/simulated_data.py`: simulated DTMC/CTMC trace generator with action effects and emissions; needed to create reproducible data without external logs.
-- `src/pipeline/experiments.py`: orchestrates all models into one result dict and summary metrics; needed for consistent cross-model experiments.
-- `src/pipeline/plots.py`: shared plotting helpers for state counts, CT reliability, and RL curves; needed to avoid duplicate plotting code.
-
-## Test File Guide (What + Why)
-- `tests/test_dtmc_ctmc.py`: validates transition/generator properties and absorption behavior; protects core reliability math from regressions.
-- `tests/test_hmm.py`: checks Forward/Viterbi output shape/sanity; protects hidden-state inference pipeline.
-- `tests/test_mdp_rl_pomdp.py`: checks value iteration, RL loop execution, and normalized beliefs; protects control/inference integration.
-
-## How To Run Tests
-Run all tests:
+### Run the full pipeline
 
 ```bash
-.venv/bin/python -m pytest tests -q
+# Lightweight sanity check
+python -m src.main --mode quick --out results
+
+# Heavier, defense-grade run
+python -m src.main --mode full \
+  --horizon-steps 600 --ct-hours 360 \
+  --rl-episodes 900 --rl-max-steps 900 --td-eval-episodes 900 \
+  --out results
 ```
 
-Run one test file:
+Core outputs: `results/summary.csv`, `results/state_counts.png`, `results/ct_reliability.png`, `results/rl_returns.png`.
+
+### Generate the mandatory evidence bundle
 
 ```bash
-.venv/bin/python -m pytest tests/test_mdp_rl_pomdp.py -q
+python -m src.generate_assets
+# → results/mandatory_plots/  (key figures)
+# → results/files/            (policy/value/Q tables and supporting CSVs)
 ```
 
-Run one specific test function:
+### Run a single section
+
+Useful for stepping through one method at a time during a presentation:
 
 ```bash
-.venv/bin/python -m pytest tests/test_dtmc_ctmc.py::test_ctmc_generator_and_transition -q
+python -m src.run_section --section dtmc      # or: ctmc, hmm, mdp, rl, pomdp, non_markov, all
 ```
 
-Note: prefer `pytest` commands above instead of `python tests/<file>.py` because tests use package imports.
+Section outputs are written under `results/sections/<section>/`.
 
-## Data Dictionary (Column Meanings)
-This section documents the CSV columns generated by the project.
+### Tests
+
+```bash
+python -m pytest tests -q
+```
+
+| Test file | Covers |
+|-----------|--------|
+| [tests/test_dtmc_ctmc.py](tests/test_dtmc_ctmc.py) | Transition/generator validity, absorption behavior |
+| [tests/test_hmm.py](tests/test_hmm.py) | Forward/Viterbi output shape & sanity |
+| [tests/test_mdp_rl_pomdp.py](tests/test_mdp_rl_pomdp.py) | Value iteration, RL loop, normalized beliefs |
+
+---
+
+## Reference: Data Dictionary
+
+The pipeline emits a consistent set of CSV artifacts. Columns are documented below for reproducibility and report integration.
 
 ### `data/simulated_raw/dt_trace_run_XX.csv`
-- `step`: discrete timestep index.
-- `time_hours`: elapsed simulated time in hours for that step.
-- `state_idx`: numeric index of current hidden state.
-- `state`: current hidden state name.
-- `action_idx`: numeric index of selected action.
-- `action`: selected action name.
-- `next_state_idx`: numeric index of next hidden state.
-- `next_state`: next hidden state name.
-- `reward`: immediate reward after transition.
-- `temperature`: simulated GPU temperature.
-- `ecc_count`: simulated ECC error count at step.
-- `xid_code`: simulated NVIDIA XID code category.
-- `utilization`: simulated GPU utilization percentage.
-- `power_usage`: simulated power draw.
-- `retired_pages`: simulated retired memory pages count.
+`step`, `time_hours`, `state_idx`, `state`, `action_idx`, `action`, `next_state_idx`, `next_state`, `reward`, `temperature`, `ecc_count`, `xid_code`, `utilization`, `power_usage`, `retired_pages` — one discrete-time simulated step per row.
 
 ### `data/simulated_raw/ct_trace_run_XX.csv`
-- `event_idx`: continuous-time event index.
-- `time_hours`: event timestamp in hours.
-- `holding_hours`: time spent in previous state before transition.
-- `state_idx`: numeric index of current hidden state.
-- `state`: current hidden state name.
-- `action_idx`: numeric index of selected action.
-- `action`: selected action name.
-- `next_state_idx`: numeric index of next hidden state.
-- `next_state`: next hidden state name.
-- `reward`: immediate reward after transition.
-- `temperature`: simulated GPU temperature at event.
-- `ecc_count`: simulated ECC count at event.
-- `xid_code`: simulated XID category at event.
-- `utilization`: simulated utilization at event.
-- `power_usage`: simulated power draw at event.
-- `retired_pages`: simulated retired pages count at event.
+As above, indexed by `event_idx` with `time_hours` and `holding_hours` for continuous-time events.
 
 ### `data/simulated_processed/multi_run_summary.csv`
-- `run_id`: run number.
-- `seed`: random seed used for run.
-- `horizon_steps`: DTMC horizon in steps.
-- `ct_horizon_hours`: CTMC horizon in hours.
-- `DTMC_MTTF_from_Healthy_steps`: expected DT steps before absorption from Healthy.
-- `Mean_Q_learning_return`: mean episodic return for Q-learning.
-- `Mean_SARSA_return`: mean episodic return for SARSA.
-- `Mean_R_learning_return`: mean episodic average reward for R-learning.
-- `R_learning_rho`: estimated long-run average reward in R-learning.
-- `TD0_V_Healthy`: TD(0) value estimate at Healthy state.
-- `TDlambda_V_Healthy`: TD(lambda) value estimate at Healthy state.
-
-### `results/files/reference_dt_trace.csv`
-- Same columns and meanings as `data/simulated_raw/dt_trace_run_XX.csv`.
-
-### `results/files/reference_ct_trace.csv`
-- Same columns and meanings as `data/simulated_raw/ct_trace_run_XX.csv`.
+Per-run aggregates: `run_id`, `seed`, `horizon_steps`, `ct_horizon_hours`, `DTMC_MTTF_from_Healthy_steps`, `Mean_Q_learning_return`, `Mean_SARSA_return`, `Mean_R_learning_return`, `R_learning_rho`, `TD0_V_Healthy`, `TDlambda_V_Healthy`.
 
 ### `results/files/ctmc_state_probabilities.csv`
-- `time_hours`: continuous time grid.
-- `p_Healthy`: probability of Healthy state at time t.
-- `p_Degraded`: probability of Degraded state at time t.
-- `p_MaintenanceRequired`: probability of MaintenanceRequired state at time t.
-- `p_FailedRecoverable`: probability of FailedRecoverable state at time t.
-- `p_FailedPermanent`: probability of FailedPermanent state at time t.
+`time_hours` plus `p_Healthy`, `p_Degraded`, `p_MaintenanceRequired`, `p_FailedRecoverable`, `p_FailedPermanent` — state occupancy probabilities over the continuous-time grid.
 
 ### `results/files/hmm_forward_posterior.csv`
-- `post_Healthy`: forward posterior probability of Healthy.
-- `post_Degraded`: forward posterior probability of Degraded.
-- `post_MaintenanceRequired`: forward posterior probability of MaintenanceRequired.
-- `post_FailedRecoverable`: forward posterior probability of FailedRecoverable.
-- `post_FailedPermanent`: forward posterior probability of FailedPermanent.
+`post_<State>` columns — forward posterior probability of each hidden state per step.
 
 ### `results/files/hmm_true_vs_viterbi.csv`
-- `step`: timestep index.
-- `true_state_idx`: latent state index from generated trajectory.
-- `viterbi_state_idx`: decoded state index from Viterbi.
+`step`, `true_state_idx`, `viterbi_state_idx` — latent vs. decoded state path.
 
 ### `results/files/rl_returns_reference.csv`
-- `episode`: episode index.
-- `q_learning_return`: episodic return under Q-learning.
-- `sarsa_return`: episodic return under SARSA.
-- `r_learning_avg_reward`: per-episode average reward under R-learning.
+`episode`, `q_learning_return`, `sarsa_return`, `r_learning_avg_reward`.
 
-### `results/files/mdp_policy_table.csv`
-- `state`: state name.
-- `action_idx`: selected optimal action index for state.
-- `action_name`: selected optimal action name for state.
-
-### `results/files/mdp_value_function.csv`
-- `state`: state name.
-- `value`: optimal value function at state.
-
-### `results/files/mdp_q_table.csv`
-- `Unnamed: 0`: action name (CSV index column).
-- `Healthy`: Q-value for action at Healthy state.
-- `Degraded`: Q-value for action at Degraded state.
-- `MaintenanceRequired`: Q-value for action at MaintenanceRequired state.
-- `FailedRecoverable`: Q-value for action at FailedRecoverable state.
-- `FailedPermanent`: Q-value for action at FailedPermanent state.
+### MDP tables
+- `mdp_policy_table.csv` — `state`, `action_idx`, `action_name` (optimal action per state)
+- `mdp_value_function.csv` — `state`, `value` (optimal value function)
+- `mdp_q_table.csv` — Q-value per action (rows) × state (columns)
 
 ### `results/files/non_markov_risk_multiplier.csv`
-- `step`: timestep index.
-- `risk_multiplier`: history-based risk inflation factor.
+`step`, `risk_multiplier` — history-based risk inflation factor.
 
-### `results/files/sensitivity_grid.csv`
-- `gamma`: discount factor used in sensitivity grid.
-- `failure_scale`: multiplier for failure-related cost intensity.
-- `policy_score`: aggregate control score under parameter pair.
-- `expected_uptime`: expected uptime proxy under parameter pair.
+### Sensitivity grids
+- `sensitivity_grid.csv` — `gamma`, `failure_scale`, `policy_score`, `expected_uptime`
+- `sensitivity_policy_score_grid.csv` — policy score per `failure_scale` × discount factor (`0.85`–`0.98`)
 
-### `results/files/sensitivity_policy_score_grid.csv`
-- `failure_scale`: row key for failure scale.
-- `0.85`, `0.9`, `0.95`, `0.98`: policy score at corresponding gamma values.
+**Generated folders:** `data/simulated_raw/`, `data/simulated_processed/`, `results/mandatory_plots/`, `results/files/`, `results/sections/`.
 
-Generated folders:
-- `data/simulated_raw/` (multi-run traces)
-- `data/simulated_processed/` (aggregated CSVs)
-- `results/mandatory_plots/` (final report/demo figures)
-- `results/files/` (supporting numerical tables)
-- `results/sensitivity.csv`
+---
 
 ## Notes
-- The code is designed for pedagogical clarity and reproducibility.
-- The simulated data generator is calibrated with assumptions consistent with published cluster reliability patterns.
-- The original typo folder `reseacrh ` has been normalized to `research/`.
+
+- The codebase is designed for **pedagogical clarity and reproducibility**; every model shares the same state space and configuration.
+- The simulated data generator is calibrated with assumptions consistent with published cluster-reliability patterns; the pipeline can also ingest real telemetry via `--dataset-path`.
+
+## License
+
+Released under the [MIT License](LICENSE).

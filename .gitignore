@@ -11,6 +11,20 @@ __pycache__/
 # macOS
 .DS_Store
 
+# Editor / IDE
+.vscode/
+.idea/
+
+# Scratch / temp caches
+.tmp/
+
+# LaTeX build artifacts
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+
 # Data and datasets
 data/
 dataset/
